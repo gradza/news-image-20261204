@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+# keep rendered variants out of the repo; entry.png is committed
+entry-W.png
+entry-X.png
