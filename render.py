@@ -727,6 +727,31 @@ def draw_medium(d, box, s):
            fill=STATUS_COLOR[st], anchor="ra")
 
 
+# VS-FIX 4 Dec 2026 (MAJOR-1, ronde 2): numbered-pin offsets in px, per
+# variant and pin number, from a relaxation that enforces >=28.5px between
+# any two numbered-pin centres (pin diameter is 16px; the extra margin keeps
+# digits clear). Max displacement 16.6px; pins stay near their true city.
+# Offsets were computed offline (vs-fix-scratch/pin-offsets.json) and are
+# hardcoded here so the render stays fully deterministic.
+PIN_OFFSETS = {
+    "W": {1: (11.2, -4.6), 2: (0.0, 0.0), 3: (-10.5, 6.4), 4: (0.0, 0.0),
+          5: (4.0, -11.5), 6: (3.6, 5.1), 7: (0.0, 0.0), 8: (10.7, 8.9),
+          9: (-12.8, 2.7), 10: (0.0, 0.0), 11: (10.5, -6.4),
+          12: (-5.9, 8.3), 13: (-10.7, -8.9)},
+    "X": {1: (0.0, 0.0), 2: (-10.5, 6.4), 3: (0.0, 0.0), 4: (-0.3, -11.7),
+          5: (0.0, 0.0), 6: (-1.6, 2.0), 7: (-13.0, 10.4), 8: (1.8, -0.6),
+          9: (-9.1, -8.8), 10: (0.0, 0.0), 11: (10.5, -6.4),
+          12: (11.6, 3.7), 13: (10.5, 5.2)},
+}
+# Teal ALSO ON dots are pushed away from every numbered pin (target 22px,
+# vector-sum repulsion, fixed 40 passes, deterministic). In the dense Europe
+# cluster a dot wedged between two pins 28.5px apart cannot reach 22px from
+# both, so it settles at >=16px -- still outside the 8px pin circle, so the
+# digit stays clear. A small deterministic per-dot jitter keeps stacked
+# same-city dots from collapsing to a single point.
+DOT_MIN_DIST = 22.0
+
+
 def draw_band(d, variant, leads, medium, also):
     """Bottom band: map (left) + ALSO ON list (right)."""
     y0, y1 = 720, 998
@@ -748,18 +773,58 @@ def draw_band(d, variant, leads, medium, also):
         pts = [proj(lat, lon) for lon, lat in poly]
         d.polygon(pts, fill=CREAM, outline=TAN)
     # pins: 1-3 red (leads), 4-13 navy (medium), 14-36 teal dots (also on)
+    # VS-FIX: numbered pins use PIN_OFFSETS (see above); teal dots are
+    # repelled from every numbered pin centre before drawing, so no dot can
+    # cover a pin digit (the ronde-1 failure: dots sat exactly on pins 1, 3,
+    # 9 and the US East Coast pin).
+    offs = PIN_OFFSETS[variant]
+    pin_xy = {}
     for s in leads:
         cx, cy = proj(s["lat"], s["lon"])
-        d.ellipse([cx - 8, cy - 8, cx + 8, cy + 8], fill=RED, outline=WHITE)
-        d.text((cx, cy), str(s["n"]), font=SANS_B(8), fill=WHITE, anchor="mm")
+        dx, dy = offs[s["n"]]
+        pin_xy[s["n"]] = (cx + dx, cy + dy)
+        d.ellipse([cx + dx - 8, cy + dy - 8, cx + dx + 8, cy + dy + 8],
+                  fill=RED, outline=WHITE)
+        d.text((cx + dx, cy + dy), str(s["n"]), font=SANS_B(8), fill=WHITE,
+               anchor="mm")
     for s in medium:
         cx, cy = proj(s["lat"], s["lon"])
-        d.ellipse([cx - 8, cy - 8, cx + 8, cy + 8], fill=NAVY, outline=WHITE)
-        d.text((cx, cy), str(s["n"]), font=SANS_B(8), fill=WHITE, anchor="mm")
+        dx, dy = offs[s["n"]]
+        pin_xy[s["n"]] = (cx + dx, cy + dy)
+        d.ellipse([cx + dx - 8, cy + dy - 8, cx + dx + 8, cy + dy + 8],
+                  fill=NAVY, outline=WHITE)
+        d.text((cx + dx, cy + dy), str(s["n"]), font=SANS_B(8), fill=WHITE,
+               anchor="mm")
+    dot_xy = []
     for i, (lab, _txt, _reg, lat, lon) in enumerate(also):
         cx, cy = proj(lat, lon)
-        d.ellipse([cx - 3.5, cy - 3.5, cx + 3.5, cy + 3.5], fill=TEAL,
-                  outline=WHITE)
+        dot_xy.append([14 + i, cx, cy])
+    for _pass in range(40):
+        moved = 0.0
+        for dot in dot_xy:
+            fx = fy = 0.0
+            for _n, (px, py) in pin_xy.items():
+                dx, dy = dot[1] - px, dot[2] - py
+                dist = (dx * dx + dy * dy) ** 0.5 or 0.01
+                if dist < DOT_MIN_DIST:
+                    f = (DOT_MIN_DIST - dist) / dist
+                    fx += dx * f
+                    fy += dy * f
+            if fx or fy:
+                dot[1] += fx
+                dot[2] += fy
+                moved = max(moved, (fx * fx + fy * fy) ** 0.5)
+                dot[1] = min(max(dot[1], px0 + 4), px1 - 4)
+                dot[2] = min(max(dot[2], py0 + 4), py1 - 4)
+        if moved < 0.01:
+            break
+    for n, cx, cy in dot_xy:
+        # deterministic per-dot spread so same-city dots do not collapse
+        # to one point; +-2px cannot push a dot back onto a pin digit.
+        jx = (n * 37 % 5) - 2
+        jy = (n * 53 % 5) - 2
+        d.ellipse([cx + jx - 3.5, cy + jy - 3.5, cx + jx + 3.5, cy + jy + 3.5],
+                  fill=TEAL, outline=WHITE)
     # legend + region chips
     ly = y0 + 204
     d.ellipse([mx0 + 8, ly + 2, mx0 + 16, ly + 10], fill=RED)
