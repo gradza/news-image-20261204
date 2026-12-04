@@ -367,8 +367,12 @@ LEDE = {
 }
 
 META = {
-    "W": "36 STORIES \u00b7 21 COUNTRIES \u00b7 7 REGIONS",
-    "X": "36 STORIES \u00b7 19 COUNTRIES \u00b7 7 REGIONS",
+    # Country counts verified by hand from the story lists (method: distinct
+    # sovereign states / territories that are the location or a principal
+    # actor; WORLD/SPACE/EU items contribute none; Hong Kong counted).
+    # W = 20, X = 18 -- see BUILD-REPORT-20261204.md for the full lists.
+    "W": "36 STORIES \u00b7 20 COUNTRIES \u00b7 7 REGIONS",
+    "X": "36 STORIES \u00b7 18 COUNTRIES \u00b7 7 REGIONS",
 }
 
 # Leads: n, region, kicker, head, deck, why, src, status, art, badge, lat, lon
